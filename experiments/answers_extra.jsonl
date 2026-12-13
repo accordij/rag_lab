@@ -1,0 +1,7 @@
+{"id": "X01", "type": "factual", "status": "answered", "answer": "В честь Nucky Thompson.", "relevant_doc_ids": ["tg-000797"]}
+{"id": "X02", "type": "factual", "status": "answered", "answer": "170 см.", "relevant_doc_ids": ["tg-005324"]}
+{"id": "X03", "type": "factual", "status": "answered", "answer": "Игнат Артёменко.", "relevant_doc_ids": ["tg-006675"]}
+{"id": "X04", "type": "compound", "status": "answered", "answer": "Просили 9 лет колонии, заочно назначили 8 лет.", "relevant_doc_ids": ["tg-006109", "tg-005944"]}
+{"id": "X05", "type": "factual", "status": "answered", "answer": "Последний звонок 25 мая, выпускные 28 и 29 июня.", "relevant_doc_ids": ["tg-002227"]}
+{"id": "X06", "type": "negative", "status": "not_found", "answer": "В корпусе нет цены.", "relevant_doc_ids": []}
+{"id": "X07", "type": "negative", "status": "not_found", "answer": "Точный адрес парка в корпусе не указан.", "relevant_doc_ids": []}

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+.env
+*.log
+.DS_Store
+Thumbs.db
+
+# тяжёлые/локальные артефакты при желании раскомментировать:
+# outputs/*
+# !outputs/.gitkeep
