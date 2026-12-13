@@ -12,3 +12,6 @@ lmstudio_giga-480m_hybrid_small,0.85,2.1,,1.41,245.4,"LM Studio: склейка 
 giga_gemma_small,0.9166666666666666,1.6,1.0,374.71,187.1,"Ответы Gemma по поиску новой Giga, без склейки со словами"
 lmstudio_giga-480m_split_overwrite_small,0.85,1.7,,21.75,183.1,"Giga, разрез вопроса, доклад overwrite, набор small"
 lmstudio_giga-480m_split_top_small,0.85,2.5,,20.87,184.2,"Giga, разрез вопроса, доклад top, набор small"
+giga_gemma-4-e4b_readall_small,0.9166666666666666,1.6,1.0,421.05,188.1,"Ответы gemma-4-e4b, промпт readall, поиск Giga, набор small"
+giga_bonsai-27b_default-bonsai_small,0.9166666666666666,1.6,1.0,2320.17,183.8,"Ответы bonsai-27b, промпт default-bonsai, поиск Giga, набор small"
+giga_qwen4-35b-a3b_default-bonsai_small,0.9166666666666666,1.6,1.0,523.63,182.3,"Ответы qwen4-35b-a3b, промпт default-bonsai, поиск Giga, набор small"

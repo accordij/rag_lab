@@ -166,6 +166,7 @@ def run_experiment(cfg: RunConfig) -> dict[str, Any]:
             retrieve_k=cfg.retrieve_k,
             temperature=cfg.temperature,
             base_url=cfg.base_url,
+            system_prompt=cfg.system_prompt,
             gold=answers[q["id"]],
         )
         rows.append(row)
@@ -190,7 +191,11 @@ def run_experiment(cfg: RunConfig) -> dict[str, Any]:
             f.write(json.dumps(pred, ensure_ascii=False) + "\n")
     safe = [{k: v for k, v in r.items() if k != "raw_model"} for r in rows]
     (out / f"{cfg.run_id}_detail.json").write_text(
-        json.dumps({"summary": summary, "rows": safe}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {"summary": summary, "model": cfg.model, "system_prompt": cfg.system_prompt, "rows": safe},
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
     journal = append_journal(cfg, summary, cfg.conclusion)

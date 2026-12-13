@@ -8,15 +8,8 @@ from typing import Any
 
 from openai import OpenAI
 
+from .config import DEFAULT_SYSTEM_PROMPT
 from .search import SearchHit
-
-SYSTEM_PROMPT = """Ты помощник по корпусу телеграм-сообщений.
-Отвечай ТОЛЬКО по переданным сообщениям.
-Если сведений недостаточно — status=not_found.
-Верни строго один JSON-объект без markdown:
-{"status":"answered"|"not_found","answer":"...","source_ids":["doc_id", ...]}
-source_ids — только id из списка сообщений, не больше 5.
-Не выдумывай факты и id."""
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -39,7 +32,9 @@ def generate_answer(
     base_url: str = "http://127.0.0.1:1234/v1",
     temperature: float = 0.0,
     top_k: int = 5,
+    system_prompt: str | None = None,
 ) -> dict[str, Any]:
+    prompt = DEFAULT_SYSTEM_PROMPT if system_prompt is None else system_prompt
     context_hits = hits[:top_k]
     blocks = []
     allowed = []
@@ -57,7 +52,7 @@ def generate_answer(
         model=model,
         temperature=temperature,
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": user},
         ],
     )

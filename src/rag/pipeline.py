@@ -18,6 +18,7 @@ def answer_one(
     retrieve_k: int = 20,
     temperature: float = 0.0,
     base_url: str = "http://127.0.0.1:1234/v1",
+    system_prompt: str | None = None,
     gold: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     qid = question_row["id"]
@@ -32,6 +33,7 @@ def answer_one(
         base_url=base_url,
         temperature=temperature,
         top_k=top_k,
+        system_prompt=system_prompt,
     )
 
     out: dict[str, Any] = {

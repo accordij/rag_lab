@@ -7,6 +7,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# Короткий промпт основы. Ноутбук 06 подменяет его целиком, не дописывая примеры.
+DEFAULT_SYSTEM_PROMPT = """Ты помощник по корпусу телеграм-сообщений.
+Отвечай ТОЛЬКО по переданным сообщениям.
+Если сведений недостаточно — status=not_found.
+Верни строго один JSON-объект без markdown:
+{"status":"answered"|"not_found","answer":"...","source_ids":["doc_id", ...]}
+source_ids — только id из списка сообщений, не больше 5.
+Не выдумывай факты и id."""
+
 
 @dataclass
 class RunConfig:
@@ -18,6 +27,7 @@ class RunConfig:
     split_questions: bool = False  # резать составной вопрос на отдельные истории
     split_place: str = "overwrite"  # overwrite = перезапись хвоста пятёрки, top = доложить сверху
     model: str = "google/gemma-4-e4b"
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT
     embed_model: str = "text-embedding-nomic-embed-text-v1.5"
     embed_backend: str = "lmstudio"  # lmstudio | cpu
     doc_prefix: str | None = None
