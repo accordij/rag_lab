@@ -8,3 +8,7 @@ lmstudio_bge-m3_retrieval_small,0.8666666666666668,1.2,,0.5,249.1,"LM Studio: bg
 lmstudio_qwen3-0.6b_retrieval_small,0.7333333333333333,3.3,,0.82,188.6,"LM Studio: qwen3-0.6b. Только поиск, без генерации ответа."
 lmstudio_e5-large-instruct_retrieval_small,0.8333333333333333,2.1,,0.59,337.2,"LM Studio: e5-large-instruct. Только поиск, без генерации ответа."
 lmstudio_giga-480m_retrieval_small,0.9166666666666666,1.6,,0.65,246.7,"LM Studio: giga-480m. Только поиск, без генерации ответа."
+lmstudio_giga-480m_hybrid_small,0.85,2.1,,1.41,245.4,"LM Studio: склейка слов и giga-480m, без генерации ответа."
+giga_gemma_small,0.9166666666666666,1.6,1.0,374.71,187.1,"Ответы Gemma по поиску новой Giga, без склейки со словами"
+lmstudio_giga-480m_split_overwrite_small,0.85,1.7,,21.75,183.1,"Giga, разрез вопроса, доклад overwrite, набор small"
+lmstudio_giga-480m_split_top_small,0.85,2.5,,20.87,184.2,"Giga, разрез вопроса, доклад top, набор small"

@@ -52,13 +52,22 @@ class BM25Searcher:
         return hits
 
 
-def fuse_rrf(rankings: list[list[SearchHit]], limit: int, k: int = 60) -> list[SearchHit]:
-    """Склеивает несколько списков по месту в рейтинге, а не по сырым баллам."""
+def fuse_rrf(
+    rankings: list[list[SearchHit]],
+    limit: int,
+    k: int = 60,
+    weights: list[float] | None = None,
+) -> list[SearchHit]:
+    """Склеивает списки по месту. weights — сила каждого списка, не сырой балл."""
+    if weights is None:
+        weights = [1.0] * len(rankings)
     scores: dict[str, float] = {}
     best: dict[str, SearchHit] = {}
-    for hits in rankings:
+    for hits, weight in zip(rankings, weights):
+        if weight <= 0:
+            continue
         for hit in hits:
-            scores[hit.doc_id] = scores.get(hit.doc_id, 0.0) + 1.0 / (k + hit.rank)
+            scores[hit.doc_id] = scores.get(hit.doc_id, 0.0) + weight / (k + hit.rank)
             prev = best.get(hit.doc_id)
             if prev is None or hit.rank < prev.rank:
                 best[hit.doc_id] = hit

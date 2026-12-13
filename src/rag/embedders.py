@@ -86,13 +86,18 @@ EMBEDDERS: dict[str, EmbedderSpec] = {
 
 def spec_to_config(spec: EmbedderSpec, *, search: str = "dense") -> RunConfig:
     where = "LM Studio" if spec.backend == "lmstudio" else "процессор"
+    kind = "hybrid" if search == "hybrid" else "retrieval"
+    if search == "hybrid":
+        conclusion = f"{where}: склейка слов и {spec.key}, без генерации ответа."
+    else:
+        conclusion = f"{where}: {spec.key}. Только поиск, без генерации ответа."
     return RunConfig(
-        run_id=f"{spec.backend}_{spec.key}_retrieval_small",
+        run_id=f"{spec.backend}_{spec.key}_{kind}_small",
         search=search,
         embed_model=spec.model,
         embed_backend=spec.backend,
         doc_prefix=spec.doc_prefix,
         query_prefix=spec.query_prefix,
         generate=False,
-        conclusion=f"{where}: {spec.key}. Только поиск, без генерации ответа.",
+        conclusion=conclusion,
     )

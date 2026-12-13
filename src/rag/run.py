@@ -15,6 +15,7 @@ from .eval import best_gold_rank, recall_at_k, summarize_run
 from .load_data import load_eval_set, load_jsonl
 from .pipeline import answer_one
 from .search import BM25Searcher, SearchHit, fuse_rrf
+from .split import inject_part_hits, part_queries, pick_new_hits, split_question
 
 JOURNAL_COLUMNS = [
     "run_id",
@@ -47,16 +48,24 @@ def build_dense(docs: list[dict[str, Any]], cfg: RunConfig) -> DenseSearcher:
 
 
 class HybridSearcher:
-    def __init__(self, bm25: BM25Searcher, dense: DenseSearcher, retrieve_k: int):
+    def __init__(
+        self,
+        bm25: BM25Searcher,
+        dense: DenseSearcher,
+        retrieve_k: int,
+        bm25_weight: float = 1.0,
+    ):
         self.bm25 = bm25
         self.dense = dense
         self.retrieve_k = retrieve_k
+        self.bm25_weight = bm25_weight
 
     def search(self, query: str, k: int = 20) -> list[SearchHit]:
         pool = max(k, self.retrieve_k)
         return fuse_rrf(
             [self.bm25.search(query, k=pool), self.dense.search(query, k=pool)],
             limit=k,
+            weights=[self.bm25_weight, 1.0],
         )
 
 
@@ -66,7 +75,12 @@ def make_searcher(docs: list[dict[str, Any]], cfg: RunConfig):
     if cfg.search == "dense":
         return build_dense(docs, cfg)
     if cfg.search == "hybrid":
-        return HybridSearcher(build_bm25(docs), build_dense(docs, cfg), cfg.retrieve_k)
+        return HybridSearcher(
+            build_bm25(docs),
+            build_dense(docs, cfg),
+            cfg.retrieve_k,
+            bm25_weight=cfg.bm25_weight,
+        )
     raise ValueError(f"unknown search: {cfg.search}")
 
 
@@ -195,7 +209,7 @@ def compare_search(cfg: RunConfig) -> dict[str, Any]:
     if cfg.search == "dense":
         target = dense
     elif cfg.search == "hybrid":
-        target = HybridSearcher(bm25, dense, cfg.retrieve_k)
+        target = HybridSearcher(bm25, dense, cfg.retrieve_k, bm25_weight=cfg.bm25_weight)
     else:
         raise ValueError("compare_search ждёт search=dense или hybrid")
 
@@ -242,3 +256,115 @@ def compare_search(cfg: RunConfig) -> dict[str, Any]:
         flush=True,
     )
     return None
+
+
+def compare_split(cfg: RunConfig) -> None:
+    """Сначала Gemma режет все вопросы, потом Giga ищет. Ответ на вопрос не пишется."""
+    if not cfg.split_questions:
+        raise ValueError("compare_split ждёт split_questions=True")
+    if cfg.split_place not in {"overwrite", "top"}:
+        raise ValueError("split_place: overwrite или top")
+
+    data = cfg.root / "RAG_task"
+    exp = cfg.root / "experiments"
+    questions, answers = load_eval_set(data, exp, cfg.test_mode)
+    total = len(questions)
+    print(f"режем {total} вопросов моделью {cfg.model}", flush=True)
+    parts_by_id: dict[str, list[str]] = {}
+    t_split = time.perf_counter()
+    for i, q in enumerate(questions, 1):
+        try:
+            parts = split_question(
+                q["question"],
+                model=cfg.model,
+                base_url=cfg.base_url,
+                temperature=cfg.temperature,
+            )
+        except Exception as exc:
+            print(f"[{i}/{total}] {q['id']}: разрез не вышел ({exc}), ищу целиком", flush=True)
+            parts = [q["question"]]
+        parts_by_id[q["id"]] = parts
+        print(f"[{i}/{total}] {q['id']}: частей={len(parts)} | {' | '.join(parts)}", flush=True)
+    split_sec = time.perf_counter() - t_split
+
+    docs = load_jsonl(data / "corpus.jsonl")
+    dense = build_dense(docs, cfg)
+    proc = psutil.Process()
+    mem0 = proc.memory_info().rss / (1024 * 1024)
+    print(f"--- Giga целиком и разрез ({cfg.split_place}) ---", flush=True)
+    t0 = time.perf_counter()
+    base_rows: list[dict[str, Any]] = []
+    new_rows: list[dict[str, Any]] = []
+    per_question: list[dict[str, Any]] = []
+    for i, q in enumerate(questions, 1):
+        gold = answers[q["id"]]
+        gold_ids = gold.get("relevant_doc_ids") or []
+        base_hits = dense.search(q["question"], k=cfg.retrieve_k)
+        base_ids = [hit.doc_id for hit in base_hits]
+        queries = part_queries(q["question"], parts_by_id[q["id"]])
+        part_hits = [dense.search(part, k=cfg.retrieve_k) for part in queries]
+        added = pick_new_hits(base_hits, part_hits, top_k=cfg.top_k)
+        merged = inject_part_hits(
+            base_hits,
+            added,
+            top_k=cfg.top_k,
+            limit=cfg.retrieve_k,
+            place=cfg.split_place,
+        )
+        merged_ids = [hit.doc_id for hit in merged]
+        base_row = {
+            "id": q["id"],
+            "gold_status": gold.get("status"),
+            "best_gold_rank": best_gold_rank(base_ids, gold_ids),
+            "recall_at_5": recall_at_k(base_ids, gold_ids, k=5),
+            "pred_status": None,
+        }
+        new_row = {
+            "id": q["id"],
+            "gold_status": gold.get("status"),
+            "best_gold_rank": best_gold_rank(merged_ids, gold_ids),
+            "recall_at_5": recall_at_k(merged_ids, gold_ids, k=5),
+            "pred_status": None,
+        }
+        base_rows.append(base_row)
+        new_rows.append(new_row)
+        added_ids = [hit.doc_id for hit in added]
+        per_question.append({
+            "id": q["id"],
+            "parts": parts_by_id[q["id"]],
+            "added": added_ids,
+            "base_rank": base_row["best_gold_rank"],
+            "base_recall@5": base_row["recall_at_5"],
+            "new_rank": new_row["best_gold_rank"],
+            "new_recall@5": new_row["recall_at_5"],
+        })
+        print(
+            f"[{i}/{total}] {q['id']}: "
+            f"целиком rank={base_row['best_gold_rank']} recall@5={base_row['recall_at_5']} | "
+            f"разрез rank={new_row['best_gold_rank']} recall@5={new_row['recall_at_5']} "
+            f"добавлены={added_ids or '—'}",
+            flush=True,
+        )
+
+    search_sec = time.perf_counter() - t0
+    base_sum = summarize_run(base_rows)
+    new_sum = summarize_run(new_rows)
+    new_sum.update({
+        "время_сек": round(split_sec + search_sec, 2),
+        "память_мб": round(max(mem0, proc.memory_info().rss / (1024 * 1024)), 1),
+    })
+    print("целиком", base_sum, flush=True)
+    print(f"разрез {cfg.split_place}", new_sum, f"разрез_сек={split_sec:.2f}", flush=True)
+    append_journal(cfg, new_sum, cfg.conclusion)
+    out = cfg.root / "outputs" / f"{cfg.run_id}_retrieval.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(
+        json.dumps({"whole": base_sum, "split": new_sum, "per_question": per_question}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print("saved:", out, flush=True)
+    print(
+        f"ИТОГ {cfg.run_id}: recall@5={new_sum.get('mean_recall_at_5')} "
+        f"средний_ранг={new_sum.get('mean_best_gold_rank')}",
+        flush=True,
+    )
