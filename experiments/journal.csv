@@ -1,2 +1,10 @@
 run_id,recall_at_5,mean_best_gold_rank,not_found_верно,время_сек,память_мб,вывод_одной_фразой
 mvp_bm25_gemma_small,0.5333333333333333,3.2222222222222223,1.0,204.58,185.4,MVP BM25+Gemma на всех вопросах задания
+dense_nomic_retrieval_small,0.08333333333333333,3.5,,0.29,209.6,nomic из LM Studio на русском почти не ищет: recall@5 0.08
+hybrid_rrf_retrieval_small,0.5,4.333333333333333,,0.93,211.3,склейка с nomic хуже одних слов: шум смысла тянет хорошие места вниз
+dense_e5small_retrieval_small,0.6666666666666666,2.0,,15.45,1343.5,"Многоязычный e5-small, только поиск, без генерации"
+hybrid_e5small_retrieval_small,0.8166666666666667,1.7,,5.06,1367.5,"Склейка слов и e5-small по месту в списке, без генерации"
+lmstudio_bge-m3_retrieval_small,0.8666666666666668,1.2,,0.5,249.1,"LM Studio: bge-m3. Только поиск, без генерации ответа."
+lmstudio_qwen3-0.6b_retrieval_small,0.7333333333333333,3.3,,0.82,188.6,"LM Studio: qwen3-0.6b. Только поиск, без генерации ответа."
+lmstudio_e5-large-instruct_retrieval_small,0.8333333333333333,2.1,,0.59,337.2,"LM Studio: e5-large-instruct. Только поиск, без генерации ответа."
+lmstudio_giga-480m_retrieval_small,0.9166666666666666,1.6,,0.65,246.7,"LM Studio: giga-480m. Только поиск, без генерации ответа."

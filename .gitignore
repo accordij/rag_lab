@@ -10,6 +10,16 @@ venv/
 .DS_Store
 Thumbs.db
 
+# кэш эмбеддингов корпуса и любые веса моделей
+outputs/cache/
+*.npy
+*.npz
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.onnx
+
 # тяжёлые/локальные артефакты при желании раскомментировать:
 # outputs/*
 # !outputs/.gitkeep

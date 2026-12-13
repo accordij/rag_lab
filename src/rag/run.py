@@ -1,0 +1,244 @@
+"""Общий прогон эксперимента: ноутбуки не копируют цикл и запись журнала."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+import pandas as pd
+import psutil
+
+from .config import RunConfig
+from .dense import DenseSearcher
+from .eval import best_gold_rank, recall_at_k, summarize_run
+from .load_data import load_eval_set, load_jsonl
+from .pipeline import answer_one
+from .search import BM25Searcher, SearchHit, fuse_rrf
+
+JOURNAL_COLUMNS = [
+    "run_id",
+    "recall_at_5",
+    "mean_best_gold_rank",
+    "not_found_верно",
+    "время_сек",
+    "память_мб",
+    "вывод_одной_фразой",
+]
+
+
+def build_bm25(docs: list[dict[str, Any]]) -> BM25Searcher:
+    t0 = time.perf_counter()
+    searcher = BM25Searcher(docs)
+    print(f"BM25 готов за {time.perf_counter() - t0:.2f} с", flush=True)
+    return searcher
+
+
+def build_dense(docs: list[dict[str, Any]], cfg: RunConfig) -> DenseSearcher:
+    return DenseSearcher(
+        docs,
+        model=cfg.embed_model,
+        base_url=cfg.base_url,
+        cache_dir=cfg.root / "outputs" / "cache",
+        backend=cfg.embed_backend,
+        doc_prefix=cfg.doc_prefix,
+        query_prefix=cfg.query_prefix,
+    )
+
+
+class HybridSearcher:
+    def __init__(self, bm25: BM25Searcher, dense: DenseSearcher, retrieve_k: int):
+        self.bm25 = bm25
+        self.dense = dense
+        self.retrieve_k = retrieve_k
+
+    def search(self, query: str, k: int = 20) -> list[SearchHit]:
+        pool = max(k, self.retrieve_k)
+        return fuse_rrf(
+            [self.bm25.search(query, k=pool), self.dense.search(query, k=pool)],
+            limit=k,
+        )
+
+
+def make_searcher(docs: list[dict[str, Any]], cfg: RunConfig):
+    if cfg.search == "bm25":
+        return build_bm25(docs)
+    if cfg.search == "dense":
+        return build_dense(docs, cfg)
+    if cfg.search == "hybrid":
+        return HybridSearcher(build_bm25(docs), build_dense(docs, cfg), cfg.retrieve_k)
+    raise ValueError(f"unknown search: {cfg.search}")
+
+
+def retrieval_rows(
+    searcher,
+    questions: list[dict[str, Any]],
+    answers: dict[str, dict[str, Any]],
+    *,
+    retrieve_k: int,
+) -> list[dict[str, Any]]:
+    rows = []
+    total = len(questions)
+    for i, q in enumerate(questions, 1):
+        gold = answers[q["id"]]
+        gold_ids = gold.get("relevant_doc_ids") or []
+        hits = searcher.search(q["question"], k=retrieve_k)
+        ids = [h.doc_id for h in hits]
+        row = {
+            "id": q["id"],
+            "gold_status": gold.get("status"),
+            "gold_ids": gold_ids,
+            "retrieve_all_ids": ids,
+            "best_gold_rank": best_gold_rank(ids, gold_ids),
+            "recall_at_5": recall_at_k(ids, gold_ids, k=5),
+            "pred_status": None,
+        }
+        rows.append(row)
+        print(
+            f"[{i}/{total}] {q['id']}: rank={row['best_gold_rank']} recall@5={row['recall_at_5']}",
+            flush=True,
+        )
+    return rows
+
+
+def append_journal(cfg: RunConfig, summary: dict[str, Any], conclusion: str) -> pd.DataFrame:
+    journal_path = cfg.root / "experiments" / "journal.csv"
+    row = {
+        "run_id": cfg.run_id,
+        "recall_at_5": summary.get("mean_recall_at_5"),
+        "mean_best_gold_rank": summary.get("mean_best_gold_rank"),
+        "not_found_верно": summary.get("not_found_accuracy"),
+        "время_сек": summary.get("время_сек"),
+        "память_мб": summary.get("память_мб"),
+        "вывод_одной_фразой": conclusion,
+    }
+    if journal_path.exists():
+        journal = pd.read_csv(journal_path)
+        journal = journal.drop(columns=[c for c in journal.columns if c not in JOURNAL_COLUMNS], errors="ignore")
+        journal = journal[journal["run_id"] != cfg.run_id]
+    else:
+        journal = pd.DataFrame(columns=JOURNAL_COLUMNS)
+    journal = pd.concat([journal, pd.DataFrame([row])], ignore_index=True)
+    journal = journal.reindex(columns=JOURNAL_COLUMNS)
+    journal.to_csv(journal_path, index=False)
+    return journal
+
+
+def run_experiment(cfg: RunConfig) -> dict[str, Any]:
+    """Полный прогон с генерацией ответа. Для сравнения поисков без LLM — compare_search."""
+    data = cfg.root / "RAG_task"
+    exp = cfg.root / "experiments"
+    out = cfg.root / "outputs"
+    out.mkdir(exist_ok=True)
+
+    questions, answers = load_eval_set(data, exp, cfg.test_mode)
+    docs = load_jsonl(data / "corpus.jsonl")
+    print(f"{cfg.run_id}: docs={len(docs)} questions={len(questions)} search={cfg.search}", flush=True)
+    searcher = make_searcher(docs, cfg)
+
+    proc = psutil.Process()
+    mem0 = proc.memory_info().rss / (1024 * 1024)
+    rows: list[dict[str, Any]] = []
+    preds: list[dict[str, Any]] = []
+    t0 = time.perf_counter()
+    total = len(questions)
+    for i, q in enumerate(questions, 1):
+        print(f"[{i}/{total}] → {q['id']}: {q['question'][:70]}", flush=True)
+        row = answer_one(
+            q,
+            searcher,
+            model=cfg.model,
+            top_k=cfg.top_k,
+            retrieve_k=cfg.retrieve_k,
+            temperature=cfg.temperature,
+            base_url=cfg.base_url,
+            gold=answers[q["id"]],
+        )
+        rows.append(row)
+        preds.append({k: row[k] for k in ("id", "status", "answer", "source_ids", "retrieved_ids")})
+        print(
+            f"  {row['id']}: pred={row['status']} gold={row['gold_status']} "
+            f"rank={row['best_gold_rank']} recall@5={row['recall_at_5']}",
+            flush=True,
+        )
+
+    elapsed = time.perf_counter() - t0
+    summary = summarize_run(rows)
+    summary.update({
+        "время_сек": round(elapsed, 2),
+        "память_мб": round(max(mem0, proc.memory_info().rss / (1024 * 1024)), 1),
+    })
+    print("SUMMARY:", summary, flush=True)
+
+    pred_path = out / f"{cfg.run_id}_predictions.jsonl"
+    with pred_path.open("w", encoding="utf-8") as f:
+        for pred in preds:
+            f.write(json.dumps(pred, ensure_ascii=False) + "\n")
+    safe = [{k: v for k, v in r.items() if k != "raw_model"} for r in rows]
+    (out / f"{cfg.run_id}_detail.json").write_text(
+        json.dumps({"summary": summary, "rows": safe}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    journal = append_journal(cfg, summary, cfg.conclusion)
+    print("saved:", pred_path, flush=True)
+    return {"summary": summary, "journal": journal, "rows": rows}
+
+
+def compare_search(cfg: RunConfig) -> dict[str, Any]:
+    """Только поиск, без генерации. cfg.search = dense или hybrid. Рядом считается BM25."""
+    data = cfg.root / "RAG_task"
+    exp = cfg.root / "experiments"
+    questions, answers = load_eval_set(data, exp, cfg.test_mode)
+    docs = load_jsonl(data / "corpus.jsonl")
+    bm25 = build_bm25(docs)
+    dense = build_dense(docs, cfg)
+    if cfg.search == "dense":
+        target = dense
+    elif cfg.search == "hybrid":
+        target = HybridSearcher(bm25, dense, cfg.retrieve_k)
+    else:
+        raise ValueError("compare_search ждёт search=dense или hybrid")
+
+    proc = psutil.Process()
+    mem0 = proc.memory_info().rss / (1024 * 1024)
+    print("--- BM25 ---", flush=True)
+    t0 = time.perf_counter()
+    base_rows = retrieval_rows(bm25, questions, answers, retrieve_k=cfg.retrieve_k)
+    base_sec = time.perf_counter() - t0
+    print(f"--- {cfg.search} ---", flush=True)
+    t1 = time.perf_counter()
+    new_rows = retrieval_rows(target, questions, answers, retrieve_k=cfg.retrieve_k)
+    new_sec = time.perf_counter() - t1
+
+    base_sum = summarize_run(base_rows)
+    new_sum = summarize_run(new_rows)
+    new_sum.update({
+        "время_сек": round(new_sec, 2),
+        "память_мб": round(max(mem0, proc.memory_info().rss / (1024 * 1024)), 1),
+    })
+    print("BM25", base_sum, f"sec={base_sec:.2f}", flush=True)
+    print(cfg.search, new_sum, flush=True)
+    journal = append_journal(cfg, new_sum, cfg.conclusion)
+    detail = {
+        "bm25": base_sum,
+        "target": new_sum,
+        "per_question": [
+            {
+                "id": a["id"],
+                "bm25_rank": a["best_gold_rank"],
+                "bm25_recall@5": a["recall_at_5"],
+                "new_rank": b["best_gold_rank"],
+                "new_recall@5": b["recall_at_5"],
+            }
+            for a, b in zip(base_rows, new_rows)
+        ],
+    }
+    out = cfg.root / "outputs" / f"{cfg.run_id}_retrieval.json"
+    out.write_text(json.dumps(detail, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("saved:", out, flush=True)
+    print(
+        f"ИТОГ {cfg.run_id}: recall@5={new_sum.get('mean_recall_at_5')} "
+        f"средний_ранг={new_sum.get('mean_best_gold_rank')}",
+        flush=True,
+    )
+    return None

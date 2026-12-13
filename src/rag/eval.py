@@ -35,11 +35,15 @@ def summarize_run(rows: list[dict[str, Any]]) -> dict[str, Any]:
     ranks = [r["best_gold_rank"] for r in rows if r.get("best_gold_rank") is not None]
     recalls = [r["recall_at_5"] for r in rows if r.get("recall_at_5") is not None]
     nf = [r for r in rows if r.get("gold_status") == "not_found"]
-    nf_ok = sum(1 for r in nf if r.get("pred_status") == "not_found")
+    preds = [r.get("pred_status") for r in nf]
+    if not nf or all(p is None for p in preds):
+        nf_acc = None
+    else:
+        nf_acc = sum(1 for p in preds if p == "not_found") / len(nf)
     return {
         "n": len(rows),
         "mean_best_gold_rank": (sum(ranks) / len(ranks)) if ranks else None,
         "mean_recall_at_5": (sum(recalls) / len(recalls)) if recalls else None,
-        "not_found_accuracy": (nf_ok / len(nf)) if nf else None,
+        "not_found_accuracy": nf_acc,
         "not_found_n": len(nf),
     }
