@@ -140,7 +140,7 @@ def append_journal(cfg: RunConfig, summary: dict[str, Any], conclusion: str) -> 
 
 def run_experiment(cfg: RunConfig) -> dict[str, Any]:
     """Полный прогон с генерацией ответа. Для сравнения поисков без LLM — compare_search."""
-    data = cfg.root / "RAG_task"
+    data = cfg.root
     exp = cfg.root / "experiments"
     out = cfg.root / "outputs"
     out.mkdir(exist_ok=True)
@@ -205,7 +205,7 @@ def run_experiment(cfg: RunConfig) -> dict[str, Any]:
 
 def compare_search(cfg: RunConfig) -> dict[str, Any]:
     """Только поиск, без генерации. cfg.search = dense или hybrid. Рядом считается BM25."""
-    data = cfg.root / "RAG_task"
+    data = cfg.root
     exp = cfg.root / "experiments"
     questions, answers = load_eval_set(data, exp, cfg.test_mode)
     docs = load_jsonl(data / "corpus.jsonl")
@@ -270,7 +270,7 @@ def compare_split(cfg: RunConfig) -> None:
     if cfg.split_place not in {"overwrite", "top"}:
         raise ValueError("split_place: overwrite или top")
 
-    data = cfg.root / "RAG_task"
+    data = cfg.root
     exp = cfg.root / "experiments"
     questions, answers = load_eval_set(data, exp, cfg.test_mode)
     total = len(questions)

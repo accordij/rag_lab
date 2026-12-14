@@ -68,6 +68,8 @@ def generate_answer(
         status = "answered" if source_ids else "not_found"
     if status == "not_found":
         source_ids = []
+        if not answer:
+            answer = "В переданных сообщениях нет сведений для ответа."
 
     return {
         "status": status,
